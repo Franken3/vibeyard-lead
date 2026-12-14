@@ -84,9 +84,17 @@ def worker_id(folder, row, active):
     return None
 
 
+def rename_lead(me):
+    if me["name"] != "Ведущая":
+        ctl("rename", me["sessionId"], "Ведущая")
+        require(any(t["sessionId"] == me["sessionId"] and t["name"] == "Ведущая" for t in tabs()),
+                "Не удалось подтвердить имя вкладки.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("lead")
     commands.add_parser("status")
     send = commands.add_parser("send")
     send.add_argument("key")
@@ -99,6 +107,9 @@ def main():
     start.add_argument("--shared", action="store_true", help="Use the current folder directly")
     start.add_argument("--brief-file", type=Path, help="Defaults to standard input")
     args = parser.parse_args()
+    missing = [k for k in ("VIBEYARD_CTL", "CODEX_THREAD_ID") if not os.getenv(k)]
+    require(not missing, "Нет " + ", ".join(missing) + ". Проверь настройки передачи окружения вкладки.")
+    require(os.access(os.environ["VIBEYARD_CTL"], os.X_OK), "CLI Vibeyard недоступен для запуска.")
     lead = str(uuid.UUID(os.environ["CODEX_THREAD_ID"]))
     active = tabs()
     own = [t for t in active if t.get("cliSessionId") == lead]
@@ -116,6 +127,10 @@ def main():
                                   connected=bool(worker_id(folder, row, active)),
                                   report=bool(version), updated=bool(version and version != row.get("prior_report")),
                                   last_send=row.get("delivery")), ensure_ascii=False))
+    if args.action == "lead":
+        rename_lead(me)
+        print("Ведущая · CLI подключён")
+        return
     if args.action == "status":
         return
     if args.action == "send":
@@ -145,10 +160,7 @@ def main():
     folder = RUNS / task
     require(not folder.exists() and not any(t["name"].startswith(f"[{task}] ") for t in active),
             f"Задача {task} зарегистрирована. Проверь status и используй send.")
-    if me["name"] != "Ведущая":
-        ctl("rename", me["sessionId"], "Ведущая")
-        require(any(t["sessionId"] == me["sessionId"] and t["name"] == "Ведущая" for t in tabs()),
-                "Не удалось подтвердить имя вкладки.")
+    rename_lead(me)
     git_root = (ROOT / ".git").exists()
     if not git_root and not args.shared:
         require(not any((p / ".git").exists() for p in ROOT.parents),
@@ -166,7 +178,7 @@ def main():
         data["branch"] = branch
     prompt = folder / "brief.md"
     prompt.write_text(
-        f"Ты исполнитель задачи [{task}] «{title}». Не запускай других исполнителей. "
+        f"Ты исполнитель задачи [{task}] «{title}». Выполни задачу лично. Запрещены субагенты, новые сессии, Computer Use и управление экраном. "
         f"Запиши свой CODEX_THREAD_ID в {folder}/worker-thread.txt. "
         f"Требуется {model} medium. При несовпадении сообщи о блокировке до работы. "
         f"Рабочая папка {tree}. Работай только здесь, отчёты записывай в {folder}. "
@@ -181,7 +193,12 @@ def main():
     result = ctl("new-session", "--project", str(ROOT), "--provider", "codex",
                  *(["--profile", profile] if profile else []),
                  "--name", f"[{task}] {title}", "--prompt-file", str(prompt))
-    data.update(state="launched", sessionId=result["sessionId"])
+    data.update(sessionId=result["sessionId"])
+    write(receipt, data)
+    require(any(t["sessionId"] == data["sessionId"] and t["name"].startswith(f"[{task}] ")
+                for t in tabs()), "CLI принял запрос, вкладка пока не подтверждена. Не дублируй запуск.")
+    print(f"Вкладка подтверждена: [{task}] {title}")
+    data.update(state="launched")
     write(receipt, data)
 
 
@@ -189,4 +206,4 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
-        sys.exit(f"{error if isinstance(error, ValueError) else type(error).__name__} Проверь status перед повтором.")
+        sys.exit(f"{error if isinstance(error, ValueError) else type(error).__name__} Проверь status и references/cli.md. Без субагентов и Computer Use.")

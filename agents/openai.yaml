@@ -1,4 +1,4 @@
 interface:
   display_name: "Ведущая Vibeyard"
   short_description: "Отдельная видимая сессия Codex под каждую задачу"
-  default_prompt: "Используй $vibeyard-lead в этой вкладке. Сразу передавай каждую новую задачу отдельной сессии, проверяй результаты и возвращай мне итог."
+  default_prompt: "Используй $vibeyard-lead в этой вкладке. Бери роль ведущего и распределяй задачи по видимым вкладкам через CLI Vibeyard. Без субагентов и Computer Use."
